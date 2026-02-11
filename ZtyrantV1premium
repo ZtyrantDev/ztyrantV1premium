@@ -1,0 +1,1445 @@
+[[
+    ╔═══════════════════════════════════════╗
+    ║    ZtyrantDev PREMIUM - V1    ║
+    ║        Made by: ZtyrantDev & Shadow           ║
+    ║   Compatible with All Executors      ║
+    ║        Mobile Optimized Edition      ║
+    ╚═══════════════════════════════════════╝
+]]
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Lighting = game:GetService("Lighting")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+local TeleportService = game:GetService("TeleportService")
+local HttpService = game:GetService("HttpService")
+local Camera = workspace.CurrentCamera
+
+local LocalPlayer = Players.LocalPlayer
+local character = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+local hrp = character:WaitForChild("HumanoidRootPart")
+
+-- Update character reference on respawn
+LocalPlayer.CharacterAdded:Connect(function(char)
+    character = char
+    hrp = char:WaitForChild("HumanoidRootPart")
+end)
+
+--------------------------------------------------
+-- SAVED SETTINGS
+--------------------------------------------------
+local Settings = {
+    UIColor = Color3.fromRGB(138, 43, 226), -- Default Black
+    UITransparency = 0.1,
+    UIScale = 1,
+    AnimationSpeed = 0.3,
+    GlowEnabled = true,
+    RainbowMode = false,
+    AutoExecute = false,
+    AutoSave = false,
+}
+
+--------------------------------------------------
+-- FEATURE STATES
+--------------------------------------------------
+local FeatureStates = {
+    OrbitAura = false,
+    AutoCollect = false,
+    AutoRespawn = false,
+    FPSBoost = false,
+    AntiMod = true,
+    AntiAFK = true,
+    AntiFreeze = true,
+    AutoBeggarWrap = false,
+    SmoothOrbit = false,
+}
+
+--------------------------------------------------
+-- NOTIFICATION SYSTEM
+--------------------------------------------------
+local ScreenGui = nil
+
+local function createNotification(text, duration, color)
+    duration = duration or 3
+    color = color or Settings.UIColor
+    
+    if not ScreenGui then
+        task.wait(0.1)
+        if not ScreenGui then return end
+    end
+    
+    local NotifFrame = Instance.new("Frame")
+    NotifFrame.Size = UDim2.new(0, 320, 0, 70)
+    NotifFrame.Position = UDim2.new(1, 10, 1, -80)
+    NotifFrame.BackgroundColor3 = color
+    NotifFrame.BorderSizePixel = 0
+    NotifFrame.ZIndex = 1000
+    NotifFrame.Parent = ScreenGui
+    
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 10)
+    corner.Parent = NotifFrame
+    
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = Color3.fromRGB(255, 255, 255)
+    stroke.Thickness = 2
+    stroke.Transparency = 0.5
+    stroke.Parent = NotifFrame
+    
+    local NotifText = Instance.new("TextLabel")
+    NotifText.Size = UDim2.new(1, -20, 1, 0)
+    NotifText.Position = UDim2.new(0, 10, 0, 0)
+    NotifText.BackgroundTransparency = 1
+    NotifText.Text = text
+    NotifText.TextColor3 = Color3.fromRGB(255, 255, 255)
+    NotifText.Font = Enum.Font.GothamBold
+    NotifText.TextSize = 14
+    NotifText.TextWrapped = true
+    NotifText.TextYAlignment = Enum.TextYAlignment.Center
+    NotifText.Parent = NotifFrame
+    
+    -- Slide in animation
+    local tweenInfo = TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+    local tween = TweenService:Create(NotifFrame, tweenInfo, {Position = UDim2.new(1, -330, 1, -80)})
+    tween:Play()
+    
+    -- Wait and slide out
+    task.wait(duration)
+    local tweenOut = TweenService:Create(NotifFrame, TweenInfo.new(0.3), {Position = UDim2.new(1, 10, 1, -80)})
+    tweenOut:Play()
+    tweenOut.Completed:Wait()
+    NotifFrame:Destroy()
+end
+
+--------------------------------------------------
+-- AUTO SAVE/LOAD FUNCTIONS
+--------------------------------------------------
+local function saveSettings()
+    if not Settings.AutoSave then return end
+    
+    local saveData = {
+        Settings = Settings,
+        FeatureStates = FeatureStates
+    }
+    
+    -- Use writefile if available
+    if writefile and readfile then
+        pcall(function()
+            writefile("AstralPremiumConfig.json", HttpService:JSONEncode(saveData))
+        end)
+    end
+end
+
+local function loadSettings()
+    if not Settings.AutoSave then return end
+    
+    if readfile then
+        pcall(function()
+            local data = HttpService:JSONDecode(readfile("AstralPremiumConfig.json"))
+            if data then
+                -- Load settings
+                for key, value in pairs(data.Settings) do
+                    Settings[key] = value
+                end
+                -- Load feature states
+                for key, value in pairs(data.FeatureStates) do
+                    FeatureStates[key] = value
+                end
+            end
+        end)
+    end
+end
+
+--------------------------------------------------
+-- ORBIT AURA VARIABLES (ORIGINAL UNKILLABLE VERSION)
+--------------------------------------------------
+local VOID_POS = Vector3.new(0, -500, 0)  -- Far below the map for safety
+local HEIGHT_OFFSET = 20
+local ORBIT_RADIUS = 15
+local ORBIT_SPEED = 15
+local orbitConnection = nil
+local orbitAngle = 0
+
+--------------------------------------------------
+-- SMOOTH ORBIT VARIABLES
+--------------------------------------------------
+local smoothOrbitConnection = nil
+local smoothOrbitAngle = 0
+local SMOOTH_ORBIT_RADIUS = 4
+local SMOOTH_ORBIT_HEIGHT = 5
+local SMOOTH_ORBIT_SPEED = 4
+local SMOOTH_ORBIT_SMOOTHNESS = 0.15
+
+--------------------------------------------------
+-- MISC VARIABLES
+--------------------------------------------------
+local antiModConnection = nil
+local antiModCheckConnection = nil
+local antiAFKConnection = nil
+local antiAFKMoveConnection = nil
+local AntiFreezeConnection = nil
+local beggarConnection = nil
+local modIds = {
+    3010656315, 4226506845, 7978467591, 158374605, 31598456, 
+    180434077, 478848349, 164100188, 163180763, 549095619, 
+    224264658, 99268362, 131577796, 3161872154, 1602256048, 
+    1302259915, 219021541, 39560492, 475975042, 877654864, 
+    754154414, 1399517213, 113947873, 133321104
+}
+
+--------------------------------------------------
+-- UTILITY FUNCTIONS
+--------------------------------------------------
+local function createTween(instance, properties, duration)
+    local tweenInfo = TweenInfo.new(duration or Settings.AnimationSpeed, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+    local tween = TweenService:Create(instance, tweenInfo, properties)
+    tween:Play()
+    return tween
+end
+
+local function addCorner(parent, radius)
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, radius or 8)
+    corner.Parent = parent
+    return corner
+end
+
+local function addStroke(parent, color, thickness)
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = color or Settings.UIColor
+    stroke.Thickness = thickness or 2
+    stroke.Parent = parent
+    return stroke
+end
+
+local function addGradient(parent, color1, color2)
+    local gradient = Instance.new("UIGradient")
+    gradient.Color = ColorSequence.new{
+        ColorSequenceKeypoint.new(0, color1),
+        ColorSequenceKeypoint.new(1, color2)
+    }
+    gradient.Rotation = 90
+    gradient.Parent = parent
+    return gradient
+end
+
+--------------------------------------------------
+-- ORBIT AURA FUNCTIONS (ORIGINAL UNKILLABLE CODE)
+--------------------------------------------------
+local function getClosestEnemy()
+    local closest = nil
+    local shortestDist = math.huge
+    
+    for _, v in pairs(Players:GetPlayers()) do
+        if v ~= LocalPlayer and v.Character then
+            local enemyHrp = v.Character:FindFirstChild("HumanoidRootPart")
+            local enemyHum = v.Character:FindFirstChild("Humanoid")
+            
+            if enemyHrp and enemyHum and enemyHum.Health > 0 then
+                local dist = (hrp.Position - enemyHrp.Position).Magnitude
+                if dist < shortestDist then
+                    shortestDist = dist
+                    closest = v.Character
+                end
+            end
+        end
+    end
+    
+    return closest
+end
+
+local function teleportToVoid()
+    if hrp then
+        hrp.CFrame = CFrame.new(VOID_POS)
+        hrp.Velocity = Vector3.new(0, 0, 0)
+        hrp.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+    end
+end
+
+local function setCameraVoid(enemy)
+    if not enemy then return end
+    
+    local ehrp = enemy:FindFirstChild("HumanoidRootPart")
+    if not ehrp then return end
+    
+    -- Create orbit effect
+    orbitAngle = orbitAngle + ORBIT_SPEED
+    local x = math.cos(math.rad(orbitAngle)) * ORBIT_RADIUS
+    local z = math.sin(math.rad(orbitAngle)) * ORBIT_RADIUS
+    local behind = Vector3.new(x, 0, z)
+    
+    local targetPos = ehrp.Position + behind + Vector3.new(0, HEIGHT_OFFSET, 0)
+    Camera.CFrame = CFrame.new(VOID_POS, targetPos)
+end
+
+local function toggleOrbitAura(enabled)
+    FeatureStates.OrbitAura = enabled
+    
+    if enabled then
+        createNotification("✅ Orbit Aura Enabled!\nUnkillable mode activated", 3, Color3.fromRGB(0, 255, 127))
+        orbitConnection = RunService.Stepped:Connect(function()
+            if character and hrp then
+                teleportToVoid()
+                local enemy = getClosestEnemy()
+                if enemy and enemy:FindFirstChild("HumanoidRootPart") then
+                    setCameraVoid(enemy)
+                end
+            end
+        end)
+    else
+        createNotification("❌ Orbit Aura Disabled", 2, Color3.fromRGB(255, 100, 100))
+        if orbitConnection then
+            orbitConnection:Disconnect()
+            orbitConnection = nil
+        end
+        if character and hrp then
+            hrp.CFrame = CFrame.new(0, 5, 0)
+            Camera.CameraSubject = character:FindFirstChild("Humanoid")
+        end
+    end
+    saveSettings()
+end
+
+--------------------------------------------------
+-- ❄ SMOOTH ORBIT FUNCTIONS
+--------------------------------------------------
+local function smoothOrbitStep(dt)
+    if not FeatureStates.SmoothOrbit or not hrp then return end
+
+    smoothOrbitAngle = smoothOrbitAngle + SMOOTH_ORBIT_SPEED
+    if smoothOrbitAngle > 360 then
+        smoothOrbitAngle = smoothOrbitAngle - 360
+    end
+
+    local rad = math.rad(smoothOrbitAngle)
+
+    local offset = Vector3.new(
+        math.cos(rad) * SMOOTH_ORBIT_RADIUS,
+        SMOOTH_ORBIT_HEIGHT,
+        math.sin(rad) * SMOOTH_ORBIT_RADIUS
+    )
+
+    local targetPos = VOID_POS + offset
+
+    -- smooth movement
+    hrp.CFrame = hrp.CFrame:Lerp(
+        CFrame.new(targetPos),
+        SMOOTH_ORBIT_SMOOTHNESS
+    )
+
+    -- camera points to enemy
+    local enemy = getClosestEnemy()
+    if enemy then
+        local ehrp = enemy:FindFirstChild("HumanoidRootPart")
+        if ehrp then
+            Camera.CFrame = CFrame.new(hrp.Position, ehrp.Position)
+        end
+    end
+end
+
+local function toggleSmoothOrbit(enabled)
+    FeatureStates.SmoothOrbit = enabled
+    
+    if enabled then
+        smoothOrbitAngle = 0
+        createNotification("🌌 Smooth Orbit Enabled!\nSmooth unkillable orbit active", 3, Color3.fromRGB(0, 255, 127))
+        
+        if smoothOrbitConnection then
+            smoothOrbitConnection:Disconnect()
+        end
+
+        smoothOrbitConnection = RunService.RenderStepped:Connect(smoothOrbitStep)
+    else
+        createNotification("❌ Smooth Orbit Disabled", 2, Color3.fromRGB(255, 100, 100))
+        if smoothOrbitConnection then
+            smoothOrbitConnection:Disconnect()
+            smoothOrbitConnection = nil
+        end
+        
+        -- Teleport back to normal position
+        if hrp then
+            hrp.CFrame = CFrame.new(0, 50, 0)
+            Camera.CameraSubject = character:FindFirstChild("Humanoid")
+        end
+    end
+    
+    saveSettings()
+end
+
+--------------------------------------------------
+-- AUTO COLLECT FUNCTIONS
+--------------------------------------------------
+local collectConnection = nil
+
+local function toggleAutoCollect(enabled)
+    FeatureStates.AutoCollect = enabled
+    
+    if enabled then
+        createNotification("✅ Auto Collect Enabled!\nCollecting health & ammo", 3, Color3.fromRGB(0, 255, 127))
+        collectConnection = RunService.RenderStepped:Connect(function()
+            if not character then return end
+            local currentHrp = character:FindFirstChild("HumanoidRootPart")
+            if not currentHrp then return end
+            local humanoid = character:FindFirstChild("Humanoid")
+            local needsHealth = humanoid and humanoid.Health < humanoid.MaxHealth
+            
+            for _, obj in pairs(workspace:GetChildren()) do
+                if obj.Name == "_drop" and obj:IsA("BasePart") then
+                    if (obj:FindFirstChild("Health") and needsHealth) or obj:FindFirstChild("Ammo") then
+                        firetouchinterest(currentHrp, obj, 0)
+                        firetouchinterest(currentHrp, obj, 1)
+                    end
+                end
+            end
+        end)
+    else
+        createNotification("❌ Auto Collect Disabled", 2, Color3.fromRGB(255, 100, 100))
+        if collectConnection then
+            collectConnection:Disconnect()
+            collectConnection = nil
+        end
+    end
+    saveSettings()
+end
+
+--------------------------------------------------
+-- AUTO RESPAWN FUNCTIONS
+--------------------------------------------------
+local respawnConnection = nil
+
+local function setupRespawn(char)
+    if not FeatureStates.AutoRespawn then return end
+    
+    local humanoid = char:WaitForChild("Humanoid")
+    humanoid.Died:Connect(function()
+        if not FeatureStates.AutoRespawn then return end
+        task.wait()
+        pcall(function()
+            local respawnRemote = ReplicatedStorage:FindFirstChild("Remotes")
+            if respawnRemote then
+                respawnRemote = respawnRemote:FindFirstChild("Duels")
+                if respawnRemote then
+                    respawnRemote = respawnRemote:FindFirstChild("RespawnNow")
+                    if respawnRemote then
+                        respawnRemote:FireServer()
+                    end
+                end
+            end
+        end)
+    end)
+end
+
+local function toggleAutoRespawn(enabled)
+    FeatureStates.AutoRespawn = enabled
+    
+    if enabled then
+        createNotification("✅ Auto Respawn Enabled!\nInstant respawn on death", 3, Color3.fromRGB(0, 255, 127))
+        setupRespawn(character)
+    else
+        createNotification("❌ Auto Respawn Disabled", 2, Color3.fromRGB(255, 100, 100))
+    end
+    saveSettings()
+end
+
+--------------------------------------------------
+-- FPS BOOST FUNCTIONS
+--------------------------------------------------
+local function toggleFPSBoost(enabled)
+    FeatureStates.FPSBoost = enabled
+    
+    if enabled then
+        createNotification("✅ FPS Boost Enabled!\nOptimizing performance", 3, Color3.fromRGB(0, 255, 127))
+        local Terrain = workspace:FindFirstChildOfClass('Terrain')
+        if Terrain then
+            Terrain.WaterWaveSize = 0
+            Terrain.WaterWaveSpeed = 0
+            Terrain.WaterReflectance = 0
+            Terrain.WaterTransparency = 0
+        end
+        
+        Lighting.GlobalShadows = false
+        Lighting.FogEnd = 9e9
+        
+        for _, v in pairs(Lighting:GetDescendants()) do
+            if v:IsA("BlurEffect") or v:IsA("SunRaysEffect") or v:IsA("ColorCorrectionEffect") or v:IsA("BloomEffect") or v:IsA("DepthOfFieldEffect") then
+                v.Enabled = false
+            end
+        end
+        
+        for _, v in pairs(workspace:GetDescendants()) do
+            if v:IsA("Part") or v:IsA("MeshPart") or v:IsA("UnionOperation") then
+                v.Material = Enum.Material.Plastic
+                v.Reflectance = 0
+            elseif v:IsA("Decal") or v:IsA("Texture") then
+                v.Transparency = 1
+            elseif v:IsA("ParticleEmitter") or v:IsA("Trail") then
+                v.Enabled = false
+            end
+        end
+        
+        settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+    else
+        createNotification("❌ FPS Boost Disabled", 2, Color3.fromRGB(255, 100, 100))
+        settings().Rendering.QualityLevel = Enum.QualityLevel.Automatic
+        Lighting.GlobalShadows = true
+    end
+    saveSettings()
+end
+
+--------------------------------------------------
+-- IMPROVED ANTI-MOD FUNCTIONS
+--------------------------------------------------
+local function serverHop()
+    createNotification("⚠️ Moderator Detected!\nServer hopping now...", 2, Color3.fromRGB(255, 50, 50))
+    
+    local PlaceId = game.PlaceId
+    local servers = {}
+    
+    pcall(function()
+        local req = game:HttpGet(string.format("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100", PlaceId))
+        local body = HttpService:JSONDecode(req)
+        
+        if body and body.data then
+            for i, v in pairs(body.data) do
+                if type(v) == "table" and v.id ~= game.JobId and v.playing < v.maxPlayers then
+                    table.insert(servers, v.id)
+                end
+            end
+        end
+    end)
+    
+    if #servers > 0 then
+        TeleportService:TeleportToPlaceInstance(PlaceId, servers[math.random(1, #servers)])
+    else
+        TeleportService:Teleport(PlaceId)
+    end
+end
+
+local function checkForMods()
+    for _, player in pairs(Players:GetPlayers()) do
+        for _, modId in pairs(modIds) do
+            if player.UserId == modId then
+                return true, player.Name
+            end
+        end
+    end
+    return false, nil
+end
+
+local function toggleAntiMod(enabled)
+    FeatureStates.AntiMod = enabled
+    
+    if enabled then
+        createNotification("✅ Anti-Mod Enabled!\nMonitoring for moderators", 3, Color3.fromRGB(0, 255, 127))
+        
+        -- Check existing players first
+        local hasMod, modName = checkForMods()
+        if hasMod then
+            createNotification("⚠️ Moderator Found: " .. modName .. "!\nHopping servers...", 3, Color3.fromRGB(255, 50, 50))
+            task.wait(0.5)
+            serverHop()
+            return
+        end
+        
+        -- Monitor for new players joining
+        antiModConnection = Players.PlayerAdded:Connect(function(player)
+            if not FeatureStates.AntiMod then return end
+            
+            for _, modId in pairs(modIds) do
+                if player.UserId == modId then
+                    createNotification("⚠️ Moderator Joined: " .. player.Name .. "!\nHopping servers...", 3, Color3.fromRGB(255, 50, 50))
+                    task.wait(0.5)
+                    serverHop()
+                    break
+                end
+            end
+        end)
+        
+        -- Periodic check every 30 seconds
+        antiModCheckConnection = task.spawn(function()
+            while FeatureStates.AntiMod do
+                local hasMod, modName = checkForMods()
+                if hasMod then
+                    createNotification("⚠️ Moderator Detected: " .. modName .. "!\nHopping servers...", 3, Color3.fromRGB(255, 50, 50))
+                    task.wait(0.5)
+                    serverHop()
+                    break
+                end
+                task.wait(30)
+            end
+        end)
+    else
+        createNotification("❌ Anti-Mod Disabled", 2, Color3.fromRGB(255, 100, 100))
+        if antiModConnection then
+            antiModConnection:Disconnect()
+            antiModConnection = nil
+        end
+        if antiModCheckConnection then
+            task.cancel(antiModCheckConnection)
+            antiModCheckConnection = nil
+        end
+    end
+    saveSettings()
+end
+
+--------------------------------------------------
+-- IMPROVED ANTI-AFK FUNCTIONS
+--------------------------------------------------
+local lastMoveTime = tick()
+
+local function toggleAntiAFK(enabled)
+    FeatureStates.AntiAFK = enabled
+    
+    if enabled then
+        createNotification("✅ Anti-AFK Enabled!\nPreventing AFK kick", 3, Color3.fromRGB(0, 255, 127))
+        
+        -- Method 1: VirtualUser idled connection
+        local vu = game:GetService("VirtualUser")
+        antiAFKConnection = LocalPlayer.Idled:Connect(function()
+            vu:Button2Down(Vector2.new(0,0), workspace.CurrentCamera.CFrame)
+            task.wait(1)
+            vu:Button2Up(Vector2.new(0,0), workspace.CurrentCamera.CFrame)
+        end)
+        
+        -- Method 2: Periodic small movements
+        antiAFKMoveConnection = task.spawn(function()
+            while FeatureStates.AntiAFK do
+                task.wait(120) -- Every 2 minutes
+                
+                if character and hrp then
+                    local currentPos = hrp.CFrame
+                    -- Small random movement
+                    local randomOffset = Vector3.new(
+                        math.random(-2, 2),
+                        0,
+                        math.random(-2, 2)
+                    )
+                    hrp.CFrame = currentPos + randomOffset
+                    task.wait(0.1)
+                    hrp.CFrame = currentPos -- Move back
+                end
+                
+                -- Also simulate input
+                vu:CaptureController()
+                vu:ClickButton2(Vector2.new())
+            end
+        end)
+    else
+        createNotification("❌ Anti-AFK Disabled", 2, Color3.fromRGB(255, 100, 100))
+        if antiAFKConnection then
+            antiAFKConnection:Disconnect()
+            antiAFKConnection = nil
+        end
+        if antiAFKMoveConnection then
+            task.cancel(antiAFKMoveConnection)
+            antiAFKMoveConnection = nil
+        end
+    end
+    saveSettings()
+end
+
+--------------------------------------------------
+-- SPECTATE DETECTOR FUNCTIONS
+--------------------------------------------------
+local function createSpectateNotification(spectatorName)
+    createNotification("⚠️ " .. spectatorName .. " is spectating you!", 5, Color3.fromRGB(255, 50, 50))
+end
+
+local spectators = {}
+
+local function toggleSpectateDetector(enabled)
+    FeatureStates.SpectateDetector = enabled
+    
+    if enabled then
+        createNotification("✅ Spectate Detector Enabled!\nMonitoring spectators", 3, Color3.fromRGB(0, 255, 127))
+        spectateConnection = RunService.RenderStepped:Connect(function()
+            for _, player in pairs(Players:GetPlayers()) do
+                if player ~= LocalPlayer and player.Character then
+                    local playerCamera = workspace.CurrentCamera
+                    if playerCamera and playerCamera.CameraSubject then
+                        -- Check if the player's camera is focused on local player
+                        if playerCamera.CameraSubject == character or playerCamera.CameraSubject == character:FindFirstChild("Humanoid") then
+                            if not spectators[player.Name] then
+                                spectators[player.Name] = true
+                                createSpectateNotification(player.Name)
+                            end
+                        else
+                            spectators[player.Name] = nil
+                        end
+                    end
+                end
+            end
+        end)
+    else
+        createNotification("❌ Spectate Detector Disabled", 2, Color3.fromRGB(255, 100, 100))
+        if spectateConnection then
+            spectateConnection:Disconnect()
+            spectateConnection = nil
+        end
+        spectators = {}
+    end
+    saveSettings()
+end
+
+--------------------------------------------------
+-- AUTO BEGGAR WRAP FUNCTIONS
+--------------------------------------------------
+local function toggleAutoBeggarWrap(enabled)
+    FeatureStates.AutoBeggarWrap = enabled
+    
+    if enabled then
+        createNotification("✅ Auto Beggar Enabled!\nBegging for money", 3, Color3.fromRGB(0, 255, 127))
+        beggarConnection = task.spawn(function()
+            while FeatureStates.AutoBeggarWrap do
+                pcall(function()
+                    game:GetService("ReplicatedStorage"):WaitForChild("Remotes"):WaitForChild("Misc"):WaitForChild("DialogAction"):FireServer("beg")
+                end)
+                task.wait(0.5)
+            end
+        end)
+    else
+        createNotification("❌ Auto Beggar Disabled", 2, Color3.fromRGB(255, 100, 100))
+        if beggarConnection then
+            task.cancel(beggarConnection)
+            beggarConnection = nil
+        end
+    end
+    saveSettings()
+end
+
+--------------------------------------------------
+-- AUTO EXECUTE HANDLER
+--------------------------------------------------
+local function setupAutoExecute()
+    if Settings.AutoExecute then
+        -- Handle teleport back (re-execution)
+        TeleportService.TeleportInitFailed:Connect(function(player, teleportResult, errorMessage)
+            if player == LocalPlayer then
+                task.wait(1)
+                -- Re-execute script (this assumes the script is available)
+                -- Load saved settings when auto-executing
+                loadSettings()
+            end
+        end)
+        
+        -- Monitor for place changes
+        game:GetService("Players").LocalPlayer.OnTeleport:Connect(function(State)
+            if State == Enum.TeleportState.Started then
+                -- Save settings before teleport
+                saveSettings()
+            elseif State == Enum.TeleportState.InProgress then
+                -- Queue re-execution
+                queue_on_teleport([[
+                    task.wait(1)
+                    loadstring(game:HttpGet("YOUR_SCRIPT_URL_HERE"))()
+                ]])
+            end
+        end)
+    end
+end
+
+--------------------------------------------------
+-- GUI CREATION
+--------------------------------------------------
+ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "Ztyrant"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+-- Use CoreGui if available, otherwise PlayerGui
+if gethui then
+    ScreenGui.Parent = gethui()
+elseif game:GetService("RunService"):IsStudio() == false and game:GetService("CoreGui") then
+    pcall(function()
+        ScreenGui.Parent = game:GetService("CoreGui")
+    end)
+end
+
+if not ScreenGui.Parent then
+    ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+end
+
+-- Main container
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "MainFrame"
+MainFrame.Size = UDim2.new(0, 450, 0, 650)
+MainFrame.Position = UDim2.new(0.5, -225, 0.5, -325)
+MainFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
+MainFrame.BackgroundTransparency = Settings.UITransparency
+MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Draggable = true
+MainFrame.Parent = ScreenGui
+addCorner(MainFrame, 12)
+
+-- Shadow/Glow effect
+local Shadow = Instance.new("ImageLabel")
+Shadow.Name = "Shadow"
+Shadow.Size = UDim2.new(1, 40, 1, 40)
+Shadow.Position = UDim2.new(0, -20, 0, -20)
+Shadow.BackgroundTransparency = 1
+Shadow.Image = "rbxassetid://5554236805"
+Shadow.ImageColor3 = Color3.fromRGB(0, 0, 0)
+Shadow.ImageTransparency = 0.5
+Shadow.ScaleType = Enum.ScaleType.Slice
+Shadow.SliceCenter = Rect.new(23, 23, 277, 277)
+Shadow.Parent = MainFrame
+
+-- Header
+local Header = Instance.new("Frame")
+Header.Size = UDim2.new(1, 0, 0, 60)
+Header.BackgroundColor3 = Settings.UIColor
+Header.BorderSizePixel = 0
+Header.Parent = MainFrame
+addCorner(Header, 12)
+
+local HeaderGradient = addGradient(Header, Settings.UIColor, Color3.fromRGB(30, 30, 35))
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(0, 250, 1, 0)
+Title.Position = UDim2.new(0, 55, 0, 0)
+Title.BackgroundTransparency = 1
+Title.Text = "Shadow"
+Title.TextColor3 = Color3.fromRGB(255, 255, 255)
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 20
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.Parent = Header
+
+local Subtitle = Instance.new("TextLabel")
+Subtitle.Size = UDim2.new(0, 250, 0, 20)
+Subtitle.Position = UDim2.new(0, 55, 0, 35)
+Subtitle.BackgroundTransparency = 1
+Subtitle.Text = "Version 2.0 | by Dataoffset"
+Subtitle.TextColor3 = Color3.fromRGB(200, 200, 200)
+Subtitle.Font = Enum.Font.Gotham
+Subtitle.TextSize = 11
+Subtitle.TextXAlignment = Enum.TextXAlignment.Left
+Subtitle.Parent = Header
+
+local Logo = Instance.new("TextLabel")
+Logo.Size = UDim2.new(0, 40, 0, 40)
+Logo.Position = UDim2.new(0, 10, 0.5, -20)
+Logo.BackgroundTransparency = 1
+Logo.Text = "⭐"
+Logo.TextColor3 = Color3.fromRGB(255, 255, 255)
+Logo.Font = Enum.Font.GothamBold
+Logo.TextSize = 28
+Logo.Parent = Header
+
+-- Close button
+local CloseButton = Instance.new("TextButton")
+CloseButton.Size = UDim2.new(0, 40, 0, 40)
+CloseButton.Position = UDim2.new(1, -50, 0.5, -20)
+CloseButton.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
+CloseButton.Text = "✕"
+CloseButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+CloseButton.Font = Enum.Font.GothamBold
+CloseButton.TextSize = 18
+CloseButton.BorderSizePixel = 0
+CloseButton.Parent = Header
+addCorner(CloseButton, 8)
+
+-- Tab container
+local TabContainer = Instance.new("Frame")
+TabContainer.Size = UDim2.new(1, -20, 0, 50)
+TabContainer.Position = UDim2.new(0, 10, 0, 70)
+TabContainer.BackgroundTransparency = 1
+TabContainer.Parent = MainFrame
+
+-- Content frame with scrolling
+local ContentFrame = Instance.new("ScrollingFrame")
+ContentFrame.Size = UDim2.new(1, -20, 1, -140)
+ContentFrame.Position = UDim2.new(0, 10, 0, 130)
+ContentFrame.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
+ContentFrame.BorderSizePixel = 0
+ContentFrame.ScrollBarThickness = 6
+ContentFrame.ScrollBarImageColor3 = Settings.UIColor
+ContentFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+ContentFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+ContentFrame.ScrollingDirection = Enum.ScrollingDirection.Y
+ContentFrame.Parent = MainFrame
+addCorner(ContentFrame, 10)
+
+-- Add UI List Layout for automatic scrolling
+local ContentLayout = Instance.new("UIListLayout")
+ContentLayout.SortOrder = Enum.SortOrder.LayoutOrder
+ContentLayout.Padding = UDim.new(0, 8)
+ContentLayout.Parent = ContentFrame
+
+local ContentPadding = Instance.new("UIPadding")
+ContentPadding.PaddingLeft = UDim.new(0, 10)
+ContentPadding.PaddingRight = UDim.new(0, 10)
+ContentPadding.PaddingTop = UDim.new(0, 10)
+ContentPadding.PaddingBottom = UDim.new(0, 10)
+ContentPadding.Parent = ContentFrame
+
+-- Toggle button (star button)
+local ToggleFrame = Instance.new("Frame")
+ToggleFrame.Size = UDim2.new(0, 60, 0, 60)
+ToggleFrame.Position = UDim2.new(0, 20, 0, 20)
+ToggleFrame.BackgroundColor3 = Settings.UIColor
+ToggleFrame.BorderSizePixel = 0
+ToggleFrame.Parent = ScreenGui
+addCorner(ToggleFrame, 30)
+
+local ToggleGlow = Instance.new("ImageLabel")
+ToggleGlow.Size = UDim2.new(1, 20, 1, 20)
+ToggleGlow.Position = UDim2.new(0, -10, 0, -10)
+ToggleGlow.BackgroundTransparency = 1
+ToggleGlow.Image = "rbxassetid://5554236805"
+ToggleGlow.ImageColor3 = Settings.UIColor
+ToggleGlow.ImageTransparency = 0.3
+ToggleGlow.ScaleType = Enum.ScaleType.Slice
+ToggleGlow.SliceCenter = Rect.new(23, 23, 277, 277)
+ToggleGlow.Parent = ToggleFrame
+
+local ToggleButton = Instance.new("TextButton")
+ToggleButton.Size = UDim2.new(1, 0, 1, 0)
+ToggleButton.BackgroundTransparency = 1
+ToggleButton.Text = "⭐"
+ToggleButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+ToggleButton.Font = Enum.Font.GothamBold
+ToggleButton.TextSize = 30
+ToggleButton.Parent = ToggleFrame
+
+--------------------------------------------------
+-- TAB SYSTEM
+--------------------------------------------------
+local tabs = {}
+local currentTab = nil
+
+local function createTab(name, icon)
+    local TabButton = Instance.new("TextButton")
+    TabButton.Size = UDim2.new(0, 130, 1, 0)
+    TabButton.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
+    TabButton.BorderSizePixel = 0
+    TabButton.Text = icon .. " " .. name
+    TabButton.TextColor3 = Color3.fromRGB(180, 180, 180)
+    TabButton.Font = Enum.Font.GothamBold
+    TabButton.TextSize = 13
+    TabButton.Parent = TabContainer
+    addCorner(TabButton, 8)
+    
+    local TabContent = Instance.new("Frame")
+    TabContent.Size = UDim2.new(1, 0, 1, 0)
+    TabContent.BackgroundTransparency = 1
+    TabContent.Visible = false
+    TabContent.Parent = ContentFrame
+    
+    local TabLayout = Instance.new("UIListLayout")
+    TabLayout.SortOrder = Enum.SortOrder.LayoutOrder
+    TabLayout.Padding = UDim.new(0, 8)
+    TabLayout.Parent = TabContent
+    
+    TabButton.MouseButton1Click:Connect(function()
+        for _, tab in pairs(tabs) do
+            tab.Content.Visible = false
+            createTween(tab.Button, {
+                BackgroundColor3 = Color3.fromRGB(30, 30, 35),
+                TextColor3 = Color3.fromRGB(180, 180, 180)
+            })
+        end
+        
+        TabContent.Visible = true
+        currentTab = name
+        createTween(TabButton, {
+            BackgroundColor3 = Settings.UIColor,
+            TextColor3 = Color3.fromRGB(255, 255, 255)
+        })
+    end)
+    
+    tabs[name] = {
+        Button = TabButton,
+        Content = TabContent
+    }
+    
+    return TabContent
+end
+
+-- Auto-arrange tabs horizontally
+local function arrangeTabs()
+    local tabCount = 0
+    for _ in pairs(tabs) do
+        tabCount = tabCount + 1
+    end
+    
+    local tabWidth = (430 - (tabCount - 1) * 5) / tabCount
+    local xPos = 0
+    
+    for _, tab in pairs(tabs) do
+        tab.Button.Size = UDim2.new(0, tabWidth, 1, 0)
+        tab.Button.Position = UDim2.new(0, xPos, 0, 0)
+        xPos = xPos + tabWidth + 5
+    end
+end
+
+--------------------------------------------------
+-- UI COMPONENTS
+--------------------------------------------------
+local function createToggle(parent, name, description, callback)
+    local ToggleContainer = Instance.new("Frame")
+    ToggleContainer.Size = UDim2.new(1, -20, 0, 60)
+    ToggleContainer.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
+    ToggleContainer.BorderSizePixel = 0
+    ToggleContainer.Parent = parent
+    addCorner(ToggleContainer, 8)
+    
+    local ToggleName = Instance.new("TextLabel")
+    ToggleName.Size = UDim2.new(1, -70, 0, 25)
+    ToggleName.Position = UDim2.new(0, 15, 0, 5)
+    ToggleName.BackgroundTransparency = 1
+    ToggleName.Text = name
+    ToggleName.TextColor3 = Color3.fromRGB(255, 255, 255)
+    ToggleName.Font = Enum.Font.GothamBold
+    ToggleName.TextSize = 14
+    ToggleName.TextXAlignment = Enum.TextXAlignment.Left
+    ToggleName.Parent = ToggleContainer
+    
+    local ToggleDesc = Instance.new("TextLabel")
+    ToggleDesc.Size = UDim2.new(1, -70, 0, 20)
+    ToggleDesc.Position = UDim2.new(0, 15, 0, 30)
+    ToggleDesc.BackgroundTransparency = 1
+    ToggleDesc.Text = description
+    ToggleDesc.TextColor3 = Color3.fromRGB(150, 150, 150)
+    ToggleDesc.Font = Enum.Font.Gotham
+    ToggleDesc.TextSize = 11
+    ToggleDesc.TextXAlignment = Enum.TextXAlignment.Left
+    ToggleDesc.Parent = ToggleContainer
+    
+    local ToggleButton = Instance.new("TextButton")
+    ToggleButton.Name = "ToggleButton"
+    ToggleButton.Size = UDim2.new(0, 50, 0, 24)
+    ToggleButton.Position = UDim2.new(1, -60, 0.5, -12)
+    ToggleButton.BackgroundColor3 = Color3.fromRGB(50, 50, 55)
+    ToggleButton.BorderSizePixel = 0
+    ToggleButton.Text = ""
+    ToggleButton.Parent = ToggleContainer
+    addCorner(ToggleButton, 12)
+    
+    local Indicator = Instance.new("Frame")
+    Indicator.Name = "Indicator"
+    Indicator.Size = UDim2.new(0, 18, 0, 18)
+    Indicator.Position = UDim2.new(0, 3, 0, 3)
+    Indicator.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    Indicator.BorderSizePixel = 0
+    Indicator.Parent = ToggleButton
+    addCorner(Indicator, 9)
+    
+    local enabled = false
+    
+    ToggleButton.MouseButton1Click:Connect(function()
+        enabled = not enabled
+        
+        if enabled then
+            createTween(Indicator, {Position = UDim2.new(0, 28, 0, 3)})
+            createTween(ToggleButton, {BackgroundColor3 = Settings.UIColor})
+        else
+            createTween(Indicator, {Position = UDim2.new(0, 3, 0, 3)})
+            createTween(ToggleButton, {BackgroundColor3 = Color3.fromRGB(50, 50, 55)})
+        end
+        
+        callback(enabled)
+    end)
+    
+    return ToggleContainer
+end
+
+local function createSlider(parent, name, min, max, default, callback)
+    local SliderContainer = Instance.new("Frame")
+    SliderContainer.Size = UDim2.new(1, -20, 0, 60)
+    SliderContainer.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
+    SliderContainer.BorderSizePixel = 0
+    SliderContainer.Parent = parent
+    addCorner(SliderContainer, 8)
+    
+    local SliderName = Instance.new("TextLabel")
+    SliderName.Size = UDim2.new(1, -60, 0, 20)
+    SliderName.Position = UDim2.new(0, 15, 0, 8)
+    SliderName.BackgroundTransparency = 1
+    SliderName.Text = name
+    SliderName.TextColor3 = Color3.fromRGB(255, 255, 255)
+    SliderName.Font = Enum.Font.GothamBold
+    SliderName.TextSize = 14
+    SliderName.TextXAlignment = Enum.TextXAlignment.Left
+    SliderName.Parent = SliderContainer
+    
+    local ValueLabel = Instance.new("TextLabel")
+    ValueLabel.Size = UDim2.new(0, 40, 0, 20)
+    ValueLabel.Position = UDim2.new(1, -55, 0, 8)
+    ValueLabel.BackgroundTransparency = 1
+    ValueLabel.Text = tostring(default)
+    ValueLabel.TextColor3 = Settings.UIColor
+    ValueLabel.Font = Enum.Font.GothamBold
+    ValueLabel.TextSize = 13
+    ValueLabel.Parent = SliderContainer
+    
+    local SliderTrack = Instance.new("Frame")
+    SliderTrack.Size = UDim2.new(1, -30, 0, 6)
+    SliderTrack.Position = UDim2.new(0, 15, 1, -20)
+    SliderTrack.BackgroundColor3 = Color3.fromRGB(50, 50, 55)
+    SliderTrack.BorderSizePixel = 0
+    SliderTrack.Parent = SliderContainer
+    addCorner(SliderTrack, 3)
+    
+    local SliderFill = Instance.new("Frame")
+    SliderFill.Size = UDim2.new((default - min) / (max - min), 0, 1, 0)
+    SliderFill.BackgroundColor3 = Settings.UIColor
+    SliderFill.BorderSizePixel = 0
+    SliderFill.Parent = SliderTrack
+    addCorner(SliderFill, 3)
+    
+    local SliderButton = Instance.new("TextButton")
+    SliderButton.Size = UDim2.new(0, 16, 0, 16)
+    SliderButton.Position = UDim2.new((default - min) / (max - min), -8, 0.5, -8)
+    SliderButton.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    SliderButton.BorderSizePixel = 0
+    SliderButton.Text = ""
+    SliderButton.Parent = SliderTrack
+    addCorner(SliderButton, 8)
+    
+    local dragging = false
+    
+    local function update(input)
+        local pos = math.clamp((input.Position.X - SliderTrack.AbsolutePosition.X) / SliderTrack.AbsoluteSize.X, 0, 1)
+        local value = math.floor(min + (max - min) * pos)
+        
+        ValueLabel.Text = tostring(value)
+        createTween(SliderFill, {Size = UDim2.new(pos, 0, 1, 0)}, 0.1)
+        createTween(SliderButton, {Position = UDim2.new(pos, -8, 0.5, -8)}, 0.1)
+        
+        callback(value)
+    end
+    
+    SliderButton.MouseButton1Down:Connect(function()
+        dragging = true
+    end)
+    
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
+    
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            update(input)
+        end
+    end)
+    
+    SliderTrack.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            update(input)
+        end
+    end)
+    
+    return SliderContainer
+end
+
+local function createColorPicker(parent, name, default, callback)
+    local ColorContainer = Instance.new("Frame")
+    ColorContainer.Size = UDim2.new(1, -20, 0, 50)
+    ColorContainer.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
+    ColorContainer.BorderSizePixel = 0
+    ColorContainer.Parent = parent
+    addCorner(ColorContainer, 8)
+    
+    local ColorName = Instance.new("TextLabel")
+    ColorName.Size = UDim2.new(1, -130, 1, 0)
+    ColorName.Position = UDim2.new(0, 15, 0, 0)
+    ColorName.BackgroundTransparency = 1
+    ColorName.Text = name
+    ColorName.TextColor3 = Color3.fromRGB(255, 255, 255)
+    ColorName.Font = Enum.Font.GothamBold
+    ColorName.TextSize = 14
+    ColorName.TextXAlignment = Enum.TextXAlignment.Left
+    ColorName.Parent = ColorContainer
+    
+    local ColorDisplay = Instance.new("Frame")
+    ColorDisplay.Size = UDim2.new(0, 100, 0, 30)
+    ColorDisplay.Position = UDim2.new(1, -115, 0.5, -15)
+    ColorDisplay.BackgroundColor3 = default
+    ColorDisplay.BorderSizePixel = 0
+    ColorDisplay.Parent = ColorContainer
+    addCorner(ColorDisplay, 6)
+    addStroke(ColorDisplay, Color3.fromRGB(255, 255, 255), 2)
+    
+    local ColorButton = Instance.new("TextButton")
+    ColorButton.Size = UDim2.new(1, 0, 1, 0)
+    ColorButton.BackgroundTransparency = 1
+    ColorButton.Text = ""
+    ColorButton.Parent = ColorDisplay
+    
+    local currentColor = default
+    
+    ColorButton.MouseButton1Click:Connect(function()
+        -- Simple color cycling for demo
+        local colors = {
+            Color3.fromRGB(138, 43, 226), -- Purple
+            Color3.fromRGB(255, 0, 127), -- Pink
+            Color3.fromRGB(0, 191, 255), -- Blue
+            Color3.fromRGB(0, 255, 127), -- Green
+            Color3.fromRGB(255, 165, 0), -- Orange
+            Color3.fromRGB(255, 0, 0), -- Red
+        }
+        
+        local currentIndex = 1
+        for i, color in ipairs(colors) do
+            if color == currentColor then
+                currentIndex = i
+                break
+            end
+        end
+        
+        currentIndex = currentIndex % #colors + 1
+        currentColor = colors[currentIndex]
+        
+        createTween(ColorDisplay, {BackgroundColor3 = currentColor})
+        callback(currentColor)
+    end)
+    
+    return ColorContainer
+end
+
+--------------------------------------------------
+-- CREATE TABS
+--------------------------------------------------
+local FeaturesTab = createTab("Features", "🎃")
+local MiscTab = createTab("Misc", "🔫")
+local AdjustmentTab = createTab("Settings", "🔨")
+
+-- Arrange tabs
+arrangeTabs()
+
+-- Set default tab
+tabs["Features"].Content.Visible = true
+createTween(tabs["Features"].Button, {BackgroundColor3 = Settings.UIColor, TextColor3 = Color3.fromRGB(255, 255, 255)})
+
+--------------------------------------------------
+-- FEATURES TAB CONTENT
+--------------------------------------------------
+createToggle(FeaturesTab, "🔥 Orbit Aura", "Unkillable void teleport with orbit", function(enabled)
+    toggleOrbitAura(enabled)
+end)
+
+createToggle(FeaturesTab, "❄ Smooth Orbit", "Smooth unkillable orbit with camera tracking", function(enabled)
+    toggleSmoothOrbit(enabled)
+end)
+
+createToggle(FeaturesTab, "🪖 Auto Collect", "Automatically collect health and ammo", function(enabled)
+    toggleAutoCollect(enabled)
+end)
+
+createToggle(FeaturesTab, "🃏 Auto Respawn", "Instantly respawn when you die", function(enabled)
+    toggleAutoRespawn(enabled)
+end)
+
+createToggle(FeaturesTab, "⚡ FPS Booster", "Optimize game performance", function(enabled)
+    toggleFPSBoost(enabled)
+end)
+
+--------------------------------------------------
+-- MISC TAB CONTENT
+--------------------------------------------------
+createToggle(MiscTab, "🚫 Anti-Mod", "Server hop if moderators join", function(enabled)
+    toggleAntiMod(enabled)
+end)
+
+createToggle(MiscTab, "🌗 Anti-AFK", "Prevent AFK kick", function(enabled)
+    toggleAntiAFK(enabled)
+end)
+
+createToggle(MiscTab, "👁️ Spectate Detector", "Detect when someone is spectating you", function(enabled)
+    toggleSpectateDetector(enabled)
+end)
+
+createToggle(MiscTab, "💸 Auto Beggar Wrap", "Automatically beg for money", function(enabled)
+    toggleAutoBeggarWrap(enabled)
+end)
+
+--------------------------------------------------
+-- ADJUSTMENT TAB CONTENT
+--------------------------------------------------
+createToggle(AdjustmentTab, "🔄 Auto Execute", "Auto-execute when teleporting to gamemodes", function(enabled)
+    Settings.AutoExecute = enabled
+    if enabled then
+        createNotification("✅ Auto Execute Enabled!\nScript will auto-run on teleport", 3, Color3.fromRGB(0, 255, 127))
+        setupAutoExecute()
+    else
+        createNotification("❌ Auto Execute Disabled", 2, Color3.fromRGB(255, 100, 100))
+    end
+    saveSettings()
+end)
+
+createToggle(AdjustmentTab, "💾 Auto Save", "Save feature states and auto-load on execute", function(enabled)
+    Settings.AutoSave = enabled
+    if enabled then
+        createNotification("✅ Auto Save Enabled!\nSettings will be saved", 3, Color3.fromRGB(0, 255, 127))
+        saveSettings()
+    else
+        createNotification("❌ Auto Save Disabled\nSettings cleared", 2, Color3.fromRGB(255, 100, 100))
+        -- Clear saved data
+        if delfile then
+            pcall(function()
+                delfile("AstralPremiumConfig.json")
+            end)
+        end
+    end
+end)
+
+createColorPicker(AdjustmentTab, "UI Theme Color", Settings.UIColor, function(color)
+    Settings.UIColor = color
+    
+    -- Update all UI elements
+    createTween(Header, {BackgroundColor3 = color})
+    createTween(ToggleFrame, {BackgroundColor3 = color})
+    ToggleGlow.ImageColor3 = color
+    ContentFrame.ScrollBarImageColor3 = color
+    
+    for _, tab in pairs(tabs) do
+        if tab.Content.Visible then
+            createTween(tab.Button, {BackgroundColor3 = color})
+        end
+    end
+    
+    -- Update all toggles and sliders
+    for _, child in pairs(ContentFrame:GetDescendants()) do
+        if child.Name == "ToggleButton" and child:FindFirstChild("Indicator") then
+            local indicator = child.Indicator
+            if indicator.Position == UDim2.new(0, 28, 0, 3) then
+                createTween(child, {BackgroundColor3 = color})
+            end
+        end
+    end
+    saveSettings()
+end)
+
+createSlider(AdjustmentTab, "UI Transparency", 0, 90, Settings.UITransparency * 100, function(value)
+    Settings.UITransparency = value / 100
+    createTween(MainFrame, {BackgroundTransparency = Settings.UITransparency})
+    saveSettings()
+end)
+
+createSlider(AdjustmentTab, "Animation Speed", 1, 10, Settings.AnimationSpeed * 10, function(value)
+    Settings.AnimationSpeed = value / 10
+    saveSettings()
+end)
+
+createToggle(AdjustmentTab, "✨ Glow Effect", "Add glow to UI elements", function(enabled)
+    Settings.GlowEnabled = enabled
+    Shadow.Visible = enabled
+    if enabled then
+        createNotification("✅ Glow Effect Enabled", 2, Color3.fromRGB(0, 255, 127))
+    else
+        createNotification("❌ Glow Effect Disabled", 2, Color3.fromRGB(255, 100, 100))
+    end
+    saveSettings()
+end)
+
+createToggle(AdjustmentTab, "🌈 Rainbow Mode", "Cycle through colors automatically", function(enabled)
+    Settings.RainbowMode = enabled
+    
+    if enabled then
+        createNotification("✅ Rainbow Mode Enabled!\nColors cycling", 3, Color3.fromRGB(0, 255, 127))
+        spawn(function()
+            local hue = 0
+            while Settings.RainbowMode do
+                hue = (hue + 1) % 360
+                local color = Color3.fromHSV(hue / 360, 1, 1)
+                Settings.UIColor = color
+                
+                createTween(Header, {BackgroundColor3 = color}, 0.1)
+                createTween(ToggleFrame, {BackgroundColor3 = color}, 0.1)
+                ToggleGlow.ImageColor3 = color
+                ContentFrame.ScrollBarImageColor3 = color
+                
+                task.wait(0.05)
+            end
+        end)
+    else
+        createNotification("❌ Rainbow Mode Disabled", 2, Color3.fromRGB(255, 100, 100))
+    end
+    saveSettings()
+end)
+
+--------------------------------------------------
+-- TOGGLE MENU FUNCTIONALITY
+--------------------------------------------------
+ToggleButton.MouseButton1Click:Connect(function()
+    MainFrame.Visible = not MainFrame.Visible
+    
+    if MainFrame.Visible then
+        MainFrame.Size = UDim2.new(0, 0, 0, 0)
+        createTween(MainFrame, {Size = UDim2.new(0, 450, 0, 650)})
+        createTween(ToggleButton, {Rotation = 360})
+    else
+        createTween(MainFrame, {Size = UDim2.new(0, 0, 0, 0)})
+        createTween(ToggleButton, {Rotation = 0})
+    end
+end)
+
+CloseButton.MouseButton1Click:Connect(function()
+    MainFrame.Visible = false
+    createTween(MainFrame, {Size = UDim2.new(0, 0, 0, 0)})
+    createTween(ToggleButton, {Rotation = 0})
+end)
+
+--------------------------------------------------
+-- CHARACTER RESPAWN HANDLER
+--------------------------------------------------
+LocalPlayer.CharacterAdded:Connect(function(char)
+    character = char
+    hrp = char:WaitForChild("HumanoidRootPart")
+    
+    -- Reconnect orbit aura if it was enabled
+    if FeatureStates.OrbitAura then
+        toggleOrbitAura(false)
+        task.wait(0.1)
+        toggleOrbitAura(true)
+    end
+    
+    -- Reconnect smooth orbit if it was enabled
+    if FeatureStates.SmoothOrbit then
+        toggleSmoothOrbit(false)
+        task.wait(0.1)
+        toggleSmoothOrbit(true)
+    end
+    
+    -- Setup auto respawn
+    if FeatureStates.AutoRespawn then
+        setupRespawn(char)
+    end
+end)
+
+--------------------------------------------------
+-- INITIALIZATION
+--------------------------------------------------
+-- Load saved settings if auto-save is enabled
+loadSettings()
+
+-- Setup auto-execute if enabled
+if Settings.AutoExecute then
+    setupAutoExecute()
+end
+
+-- Apply loaded states
+if FeatureStates.OrbitAura then toggleOrbitAura(true) end
+if FeatureStates.SmoothOrbit then toggleSmoothOrbit(true) end
+if FeatureStates.AutoCollect then toggleAutoCollect(true) end
+if FeatureStates.AutoRespawn then toggleAutoRespawn(true) end
+if FeatureStates.FPSBoost then toggleFPSBoost(true) end
+if FeatureStates.AntiMod then toggleAntiMod(true) end
+if FeatureStates.AntiAFK then toggleAntiAFK(true) end
+if FeatureStates.AntiFreeze then toggleAntiFreeze(true) end
+if FeatureStates.AutoBeggarWrap then toggleAutoBeggarWrap(true) end
+
+print("╔═══════════════════════════════════════╗")
+print("║ ASTRAL CONFIGS PREMIUM - LOADED ✓    ║")
+print("║ Version: 1 | Made by: ZtyrantDev & Shadow║")
+print("║ Mobile Optimized | Press ★ to open!  ║")
+print("╚═══════════════════════════════════════╝")
+
+-- Initial load notification
+createNotification("✅ Astral Configs Premium V1 Loaded!\nMade by: ZtyrantDev & Shadow", 4, Color3.fromRGB(138, 43, 226))
